@@ -225,13 +225,13 @@
 <script>
 (()=>{
 const get=(k,d)=>{try{return localStorage.getItem('jv-'+k)||d}catch(e){return d}};
-const P=[['gemini','Gemini','gemini-3.8-flash,gemini-3.5-flash-lite'],
-['groq','Groq','openai/gpt-oss-120b,openai/gpt-oss-20b'],
+const P=[['gemini','Gemini','gemini-3.5-flash-lite,gemini-3.8-flash'],
+['groq','Groq','openai/gpt-oss-20b,openai/gpt-oss-120b'],
 ['or','OpenRouter','openrouter/free']];
 const URLS={groq:'https://api.groq.com/openai/v1/chat/completions',or:'https://openrouter.ai/api/v1/chat/completions'};
 const fail=(code,message)=>Object.assign(new Error(message),{code});
 async function post(url,headers,body){
-  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
+  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body),signal:AbortSignal.timeout(8000)});
   if(!r.ok)throw new Error(r.status);
   return r.json();
 }
@@ -245,18 +245,20 @@ async function call(id,key,model,prompt,web){
     const sources=((c&&c.groundingMetadata&&c.groundingMetadata.groundingChunks)||[]).filter(g=>g.web).map(g=>({url:g.web.uri,title:g.web.title}));
     return {text,sources,searched};
   }
-  const j=await post(URLS[id],{Authorization:'Bearer '+key},{model,messages:[{role:'user',content:prompt}]});
+  const j=await post(URLS[id],{Authorization:'Bearer '+key},{model,messages:[{role:'user',content:prompt}],...(id==='groq'?{reasoning_effort:'low'}:{})});
   return {text:j.choices[0].message.content||'',sources:[],searched:false};
 }
 async function sample(messages,opts={}){
-  const log=[];
-  for(const [id,name,models] of P){
+  if(!navigator.onLine)throw fail('setup','Offline. Type time, date, hello or thanks.');
+  const log=[],t0=Date.now();
+  const order=opts.webSearch?P:[P[1],P[0],P[2]];
+  for(const [id,name,models] of order){
     const key=get('key-'+id,'');if(!key)continue;
     for(const m of get('model-'+id,models).split(',').map(s=>s.trim()).filter(Boolean)){
       try{
         const r=await call(id,key,m,messages[0].content,!!opts.webSearch);
         if(!r.text)throw new Error('empty');
-        const s=document.getElementById('voicestat');if(s)s.textContent=name.toUpperCase();
+        const s=document.getElementById('voicestat');if(s)s.textContent=name.toUpperCase()+' '+((Date.now()-t0)/1000).toFixed(1)+'s'+(log.length?' (skipped: '+log.join('; ')+')':'');
         if(opts.webSearch&&!r.searched)r.text+=' (Answered without live web search.)';
         return r;
       }catch(e){log.push(name+' '+m+': '+e.message)}
@@ -278,6 +280,7 @@ const dictation=SR&&{
   },
   async stop(){rec&&rec.stop()}
 };
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 window.claude={use:async n=>n==='sample'?sample:dictation||null};
 const panel=document.createElement('div');panel.hidden=true;
 panel.style.cssText='position:fixed;inset:0;z-index:999;background:#0b0700;color:#ffb000;padding:24px;overflow:auto;font:14px JetBrains Mono,monospace';
