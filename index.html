@@ -407,7 +407,7 @@ async function ask(userText){
     CALLS++; if(ws)SEARCHES++; updUsage();
     if(ws){ document.getElementById('status').textContent='SEARCHING WEB'; document.getElementById('sysstat').textContent='SEARCHING // WEB'; }
     const system = "You are JARVIS, a concise, dry-witted AI assistant. Answer in "+(SV.on?"one or two short sentences":"1-3 short sentences")+" unless asked for more detail. No markdown, plain spoken text only, since your reply will be read aloud. If you used web search, never read out URLs. Always reply in "+LANG.name+".";
-    const res = await sample([{role:'user', content: system + "\n\nConversation so far (most recent last):\n" + convo.slice(-(SV.on?4:10)).map(m=>m.role+': '+m.content).join('\n')}], ws?{webSearch:true,cache:false}:{cache:false});
+    const res = await sample([{role:'user', content: system + (window.jvContext?window.jvContext():'') + "\n\nConversation so far (most recent last):\n" + convo.slice(-(SV.on?4:10)).map(m=>m.role+': '+m.content).join('\n')}], ws?{webSearch:true,cache:false}:{cache:false});
     const text = (res && res.text) ? res.text.trim() : "I didn't catch a usable response.";
     convo.push({role:'assistant', content:text});
     if(convo.length>20)convo.splice(0,convo.length-20);
@@ -589,6 +589,9 @@ const U={t:0,spd:1,en:0,listen:0,think:0,spk:0,voice:0};
 window.__voice=()=>{U.voice=1;};
 const hex=h=>{h=(h||'').trim().replace('#','');return h.length===6?[0,2,4].map(i=>parseInt(h.substr(i,2),16)/255):[1,.6,.12]};
 async function boot(){
+  const style=(()=>{try{return JSON.parse(localStorage.getItem('jv-style'))}catch(e){}})();
+  if(style==='saver')return;
+  if(style==='2d')return orb2d();
   try{
     THREE=await import('three');
     ({EffectComposer}=await import('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/EffectComposer.js'));
@@ -606,7 +609,8 @@ function run(){
   const dpr=Math.min(window.devicePixelRatio||1,2);
   if(!cv.getContext('webgl2')&&!cv.getContext('webgl'))throw new Error('no webgl');
   const renderer=new THREE.WebGLRenderer({canvas:cv,alpha:true,antialias:true});
-  renderer.setPixelRatio(dpr);renderer.setSize(S,S,false);renderer.setClearColor(0x000000,0);
+  renderer.setPixelRatio(dpr);renderer.setSize(S,S,false);renderer.setClearColor(0x000000,1);cv.style.mixBlendMode='screen';
+  cv.style.webkitMaskImage=cv.style.maskImage='radial-gradient(circle closest-side,#000 72%,transparent 98%)';
   const scene=new THREE.Scene();
   const cam=new THREE.PerspectiveCamera(40,1,.1,50);cam.position.set(0,0,6.2);
   const root=new THREE.Group();scene.add(root);
@@ -626,7 +630,7 @@ function run(){
     vec4 mv=modelViewMatrix*vec4(p,1.0);float d=clamp((p.z*0.5+0.5),0.0,1.0);
     vA=(0.12+0.88*d)*(0.45+0.55*abs(sin(uT*2.4+aR*40.0)))*(aS>1.5?1.8:1.0);
     gl_PointSize=aS*uPx*(2.0+d*2.2)*(6.2/-mv.z)*0.62;gl_Position=projectionMatrix*mv;}`,
-    fragmentShader:`uniform vec3 uC;varying float vA;void main(){float d=length(gl_PointCoord-0.5)*2.0;float a=smoothstep(1.0,0.0,d);gl_FragColor=vec4(uC*1.35,a*a*vA);}`});
+    fragmentShader:`uniform vec3 uC;varying float vA;void main(){float d=length(gl_PointCoord-0.5)*2.0;float a=smoothstep(1.0,0.0,d);gl_FragColor=vec4(uC,a*a*vA*0.6);}`});
   const sphere=new THREE.Points(pg,pm);root.add(sphere);
 
   // fine wireframe globe
@@ -664,10 +668,10 @@ function run(){
   function addRip(a){const m=new THREE.Mesh(new THREE.RingGeometry(.995,1,128),new THREE.MeshBasicMaterial({color:col,transparent:true,opacity:a,blending:add,side:THREE.DoubleSide,depthWrite:false}));m.scale.setScalar(.6);scene.add(m);rip.push({m,a});}
 
   // glowing core
-  const core=new THREE.Mesh(new THREE.SphereGeometry(.2,32,32),new THREE.MeshBasicMaterial({color:white,transparent:true,opacity:.95,blending:add}));root.add(core);
+  const core=new THREE.Mesh(new THREE.SphereGeometry(.11,32,32),new THREE.MeshBasicMaterial({color:white,transparent:true,opacity:.6,blending:add}));root.add(core);
   const halo=new THREE.Mesh(new THREE.SphereGeometry(.42,32,32),new THREE.ShaderMaterial({transparent:true,blending:add,depthWrite:false,
     uniforms:{uC:{value:col}},vertexShader:`varying vec3 n;void main(){n=normalize(normalMatrix*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
-    fragmentShader:`uniform vec3 uC;varying vec3 n;void main(){float f=pow(max(n.z,0.0),1.6);gl_FragColor=vec4(uC*1.6,f*0.55);}`}));root.add(halo);
+    fragmentShader:`uniform vec3 uC;varying vec3 n;void main(){float f=pow(max(n.z,0.0),1.6);gl_FragColor=vec4(uC,f*0.3);}`}));root.add(halo);
   const filament=[];for(let f=0;f<3;f++){const pts=[];for(let i=0;i<=120;i++)pts.push(new THREE.Vector3());const g=new THREE.BufferGeometry().setFromPoints(pts);
     const l=new THREE.Line(g,new THREE.LineBasicMaterial({color:col,transparent:true,opacity:.85,blending:add}));root.add(l);filament.push(l);}
 
@@ -677,7 +681,7 @@ function run(){
   // post: bloom
   const comp=new EffectComposer(renderer);comp.setPixelRatio(dpr);comp.setSize(S,S);
   comp.addPass(new RenderPass(scene,cam));
-  const bloom=new UnrealBloomPass(new THREE.Vector2(S,S),1.05,.65,.05);comp.addPass(bloom);comp.addPass(new OutputPass());
+  const bloom=new UnrealBloomPass(new THREE.Vector2(S,S),.45,.35,.2);comp.addPass(bloom);
 
   const reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let lastRip=0,tilt=new THREE.Vector2();
@@ -689,11 +693,12 @@ function run(){
     U.spd=ease(U.spd,({idle:1,listening:1.5,thinking:3,speaking:1.7}[st]||1),.04);
     U.en=ease(U.en,({idle:0,listening:.35,thinking:.6,speaking:1}[st]||0),.05);
     U.listen=ease(U.listen,st==='listening'?1:0,.06);U.think=ease(U.think,st==='thinking'?1:0,.06);U.spk=ease(U.spk,st==='speaking'?1:0,.06);
-    U.voice*=.93;U.t+=.007*U.spd;const t=U.t;
+    U.voice*=.93;U.t+=.007*U.spd*window.JV.speed;const t=U.t;
+    wire.material.opacity=window.JV.wire;pg.setDrawRange(0,Math.floor(N*window.JV.parts));
     const sp=st==='speaking'?Math.sin(t*16)*.5+.5:0;
     // sphere
     sphere.rotation.y=t*.9;sphere.rotation.x=.35;wire.rotation.y=-t*.5;wire.rotation.x=.35;
-    pm.uniforms.uT.value=t;pm.uniforms.uE.value=U.en;pm.uniforms.uPulse.value=U.spk*(.4+.6*sp);
+    pm.uniforms.uT.value=t;pm.uniforms.uE.value=U.en;pm.uniforms.uPulse.value=U.spk*(.4+.6*sp)+window.JV.jit;
     root.rotation.x=ease(root.rotation.x,tilt.y,.04);root.rotation.z=ease(root.rotation.z,-tilt.x*.3,.04);
     const scl=1+U.en*.05*sp+U.listen*.03*U.voice;root.scale.setScalar(scl);
     // orbit rings + comets
@@ -716,7 +721,7 @@ function run(){
       a[i*3]=Math.cos(u+t*(f+1))*r*(1+.25*Math.sin(u*2+f));a[i*3+1]=Math.sin(u*(1+f*.25)+t)*r;a[i*3+2]=Math.sin(u*2+t*2+f*2)*r*.8;}l.geometry.attributes.position.needsUpdate=true;});
     // scanner
     scan.material.opacity=U.think*.9;scan.rotation.z=t*4;scan.rotation.y=Math.PI/2*Math.sin(t*1.1);scan.rotation.x=t*1.3;
-    bloom.strength=1.0+U.en*.45+U.listen*.25+U.voice*.35;
+    bloom.strength=(.45+U.en*.25+U.listen*.15+U.voice*.2)*window.JV.glow;
     cam.position.z=6.2-U.listen*.15;
     comp.render();
     if(!reduce)requestAnimationFrame(frame);
@@ -853,6 +858,105 @@ document.getElementById('core-btn').addEventListener('click',()=>{
   document.getElementById('core-wrap').appendChild(el);
   setTimeout(()=>el.remove(),1400);
 });
+</script>
+<script>
+(()=>{
+const get=(k,d)=>{try{const v=localStorage.getItem('jv-'+k);return v===null?d:JSON.parse(v)}catch(e){return d}};
+const set=(k,v)=>{try{localStorage.setItem('jv-'+k,JSON.stringify(v))}catch(e){}};
+const raw=k=>{try{return localStorage.getItem('jv-'+k)||''}catch(e){return ''}};
+const VOICES='Charon,Orus,Puck,Kore,Aoede,Zephyr,Fenrir,Leda,Callirrhoe,Autonoe,Enceladus,Iapetus,Umbriel,Algieba,Despina,Erinome,Algenib,Rasalgethi,Laomedeia,Achernar,Alnilam,Schedar,Gacrux,Pulcherrima,Achird,Zubenelgenubi,Vindemiatrix,Sadachbia,Sadaltager,Sulafat'.split(',');
+const LOOKS={jarvis:['JARVIS core','#ff9a1f',.07,0,1],helmet:['Iron Man helmet HUD','#a8e4ff',.12,0,1],holo:['Workshop hologram','#3aa8ff',.42,0,.7],ultron:['Ultron','#2f6bff',.2,.8,1.8]};
+function apply(){
+  const l=LOOKS[get('look','jarvis')]||LOOKS.jarvis,c=get('color','')||l[1];
+  window.JV={wire:l[2],jit:l[3],speed:l[4]*get('speed',1),glow:get('glow',1),parts:get('parts',1)};
+  let s=document.getElementById('jvtheme');if(!s){s=document.head.appendChild(document.createElement('style'));s.id='jvtheme'}
+  s.textContent=':root,body,body[data-state]{--core:'+c+' !important;--cyan:'+c+' !important}'+(get('style','3d')==='saver'?'#fx,#rotor{display:none}':'');
+}
+apply();
+// ---- human voices (Gemini), phone voice as backup
+const phone=window.speak;let ctx,src,turn=0;
+const stop=()=>{turn++;try{src&&src.stop()}catch(e){}src=null;speechSynthesis.cancel()};
+async function gem(text,voice){
+  const key=raw('key-gemini');if(!key||!navigator.onLine)throw new Error('no key or offline');
+  let err;
+  for(const m of ['gemini-3.8-flash-tts','gemini-3.1-flash-tts-preview','gemini-2.5-flash-preview-tts']){
+    try{
+      const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},signal:AbortSignal.timeout(20000),
+        body:JSON.stringify({contents:[{parts:[{text}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:voice}}}}})});
+      if(!r.ok)throw new Error(r.status);
+      const d=(await r.json()).candidates[0].content.parts[0].inlineData;
+      const bytes=Uint8Array.from(atob(d.data),c=>c.charCodeAt(0));
+      if(/L16|pcm/i.test(d.mimeType)){const p=new Int16Array(bytes.buffer),b=ctx.createBuffer(1,p.length,+(/rate=(\d+)/.exec(d.mimeType)||[0,24000])[1]),f=b.getChannelData(0);for(let i=0;i<p.length;i++)f[i]=p[i]/32768;return b}
+      return await ctx.decodeAudioData(bytes.buffer);
+    }catch(e){err=e}
+  }
+  throw err;
+}
+const unlock=()=>{ctx=ctx||new AudioContext();ctx.resume()};
+addEventListener('pointerdown',unlock);addEventListener('keydown',unlock);
+window.speak=async function(text){
+  stop();const me=turn,v=get('gvoice','Charon');
+  if(muted||!v){phone(text);return}
+  try{
+    unlock();const b=await gem(text,v);if(me!==turn||muted)return;
+    src=ctx.createBufferSource();src.buffer=b;src.connect(ctx.destination);
+    src.onended=()=>{if(me===turn)setState('idle',text)};setState('speaking',text);src.start();
+  }catch(e){if(me===turn){document.getElementById('voicestat').textContent='PHONE VOICE ('+e.message+')';phone(text)}}
+};
+// ---- memory, notes, list, timers, weather, phone actions
+window.jvContext=()=>{const m=get('mem',[]);return m.length?' Things the user asked you to remember: '+m.join('; ')+'.':''};
+const show=(q,a)=>{pushHistory(q,a);setState('speaking',a);window.speak(a)};
+function arm(t){setTimeout(()=>{set('timers',get('timers',[]).filter(x=>x.at!==t.at));show('timer','Reminder: '+t.what);navigator.vibrate&&navigator.vibrate([300,100,300])},Math.max(0,t.at-Date.now()))}
+addEventListener('load',()=>get('timers',[]).forEach(arm));
+async function weather(place){
+  const j=async u=>(await fetch(u,{signal:AbortSignal.timeout(8000)})).json();
+  let lat,lon,name='your location';
+  if(place){const g=(await j('https://geocoding-api.open-meteo.com/v1/search?count=1&name='+encodeURIComponent(place))).results;if(!g)return 'I could not find '+place+'.';({latitude:lat,longitude:lon,name}=g[0])}
+  else{const p=await new Promise((ok,no)=>navigator.geolocation.getCurrentPosition(ok,no,{timeout:8000}));lat=p.coords.latitude;lon=p.coords.longitude}
+  const w=await j('https://api.open-meteo.com/v1/forecast?latitude='+lat+'&longitude='+lon+'&current=temperature_2m,relative_humidity_2m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1');
+  return name+': '+w.current.temperature_2m+'°C, humidity '+w.current.relative_humidity_2m+'%. High '+w.daily.temperature_2m_max[0]+', low '+w.daily.temperature_2m_min[0]+', rain chance '+w.daily.precipitation_probability_max[0]+'%.';
+}
+function link(label,url){const t=document.getElementById('transcript'),a=document.createElement('a');t.textContent='';a.href=url;a.target='_blank';a.textContent='TAP TO '+label.toUpperCase();a.style.cssText='display:block;margin-top:8px;color:var(--core)';t.appendChild(a)}
+async function command(s){
+  const q=s.trim().replace(/[.!?]+$/,''),l=q.toLowerCase();let m;
+  const add=(k,v)=>set(k,[...get(k,[]),v]);
+  const read=(k,n)=>get(k,[]).length?'Your '+n+': '+get(k,[]).join('; '):'Your '+n+' is empty.';
+  if(m=q.match(/^remember (?:that )?(.+)/i)){add('mem',m[1]);return 'I will remember that.'}
+  if(/^what do you remember/.test(l))return read('mem','memory');
+  if(/^(forget everything|clear memory)/.test(l)){set('mem',[]);return 'Memory cleared.'}
+  if(m=q.match(/^(?:take a )?note:? (.+)/i)){add('notes',m[1]);return 'Noted.'}
+  if(m=q.match(/^add (.+) to (?:my )?(?:to.?do )?list$/i)){add('todo',m[1]);return 'Added to your list.'}
+  if(/^(read|show) (my )?notes/.test(l))return read('notes','notes');
+  if(/^(read|show) (my )?(to.?do )?list/.test(l))return read('todo','list');
+  if(m=l.match(/^clear (?:my )?(notes|list)/)){set(m[1]==='notes'?'notes':'todo',[]);return 'Cleared.'}
+  if(m=q.match(/^(?:set (?:a )?)?(?:timer|remind me)(?: for| in)? (\d+) ?(sec|min|hour)\w*(?: to (.+))?$/i)){
+    const t={at:Date.now()+m[1]*{sec:1e3,min:6e4,hour:36e5}[m[2].toLowerCase()],what:m[3]||'your timer is done'};add('timers',t);arm(t);return 'Set for '+m[1]+' '+m[2]+'. Keep this page open.'}
+  if(m=l.match(/^(?:what(?:'s| is) the )?weather(?: today)?(?: (?:in|at) (.+))?$/)){try{return await weather(m[1])}catch(e){return 'Weather failed. Check internet and location permission.'}}
+  if(m=l.match(/^open (youtube|whatsapp|maps|google)$/)){link('open '+m[1],{youtube:'https://youtube.com',whatsapp:'https://wa.me/',maps:'https://maps.google.com',google:'https://google.com'}[m[1]]);return {tap:'Tap the link to open '+m[1]+'.'}}
+  if(m=l.match(/^call ([+\d ]{3,})$/)){link('call '+m[1],'tel:'+m[1].replace(/ /g,''));return {tap:'Tap the link to call.'}}
+}
+const askAI=window.ask;
+window.ask=async function(s){
+  stop();if(!s||!s.trim())return;
+  const r=await command(s);if(!r)return askAI(s);
+  document.getElementById('transcript').querySelectorAll('span').forEach(e=>e.remove());
+  if(r.tap){pushHistory(s,r.tap);setState('idle')}else{document.getElementById('transcript').textContent=r;show(s,r)}
+};
+// ---- settings
+addEventListener('load',()=>{
+  const box=document.createElement('div');box.onclick=e=>e.stopPropagation();
+  const sel=(label,k,d,opts)=>'<label style="display:block;margin:6px 0">'+label+' <select data-k="'+k+'">'+opts.map(o=>'<option value="'+o[0]+'"'+(get(k,d)===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></label>';
+  const range=(label,k,a,b)=>'<label style="display:block">'+label+' <input type="range" data-k="'+k+'" min="'+a+'" max="'+b+'" step="0.1" value="'+get(k,1)+'"></label>';
+  box.innerHTML=sel('Human voice','gvoice','Charon',[['','Phone voice'],...VOICES.map(v=>[v,v])])+'<button type="button">TEST VOICE</button>'+
+    sel('Movie look','look','jarvis',Object.entries(LOOKS).map(([k,v])=>[k,v[0]]))+
+    sel('Orb style','style','3d',[['3d','3D orb'],['2d','Classic orb'],['saver','Battery saver']])+
+    sel('Colour','color','',[['','Match the look'],['#ff9a1f','Amber'],['#3aa8ff','Blue'],['#ff4040','Red'],['#3dff8a','Green']])+
+    range('Spin speed','speed',.3,3)+range('Glow','glow',.3,2)+range('Particles','parts',.2,1);
+  box.addEventListener('input',e=>{const i=e.target,k=i.dataset.k;if(!k)return;set(k,i.type==='range'?+i.value:i.value);if(k==='look')set('color','');if(k==='style')location.reload();else{apply();if(k==='look')box.querySelector('[data-k=color]').value=''}});
+  box.querySelector('button').onclick=()=>window.speak('Good day. This is how I sound.');
+  document.getElementById('settings').prepend(box);
+});
+})();
 </script>
 </body>
 </html>
