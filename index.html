@@ -222,6 +222,7 @@
 
 <div id="history"><div class="label" style="margin-bottom:10px">LOG_HISTORY</div><div id="hist-list"></div></div>
 
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 <script>
 (()=>{
 const get=(k,d)=>{try{return localStorage.getItem('jv-'+k)||d}catch(e){return d}};
@@ -589,14 +590,15 @@ window.__voice=()=>{U.voice=1;};
 const hex=h=>{h=(h||'').trim().replace('#','');return h.length===6?[0,2,4].map(i=>parseInt(h.substr(i,2),16)/255):[1,.6,.12]};
 async function boot(){
   try{
-    THREE=await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js');
+    THREE=await import('three');
     ({EffectComposer}=await import('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/EffectComposer.js'));
     ({RenderPass}=await import('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/RenderPass.js'));
     ({UnrealBloomPass}=await import('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/UnrealBloomPass.js'));
     ({OutputPass}=await import('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/OutputPass.js'));
-    run();
+    run();const s=document.getElementById('voicestat');if(s)s.textContent='READY 3D';
   }catch(err){
     console.warn('3D orb unavailable',err);
+    const s=document.getElementById('voicestat');if(s)s.textContent='3D FAILED: '+String(err.message||err).slice(0,60);
     orb2d();
   }
 }
