@@ -499,6 +499,7 @@ document.getElementById('core-btn').addEventListener('click', async (e)=>{
   try{ dictation = await claude.use('dictation'); if(!dictation) document.getElementById('voicestat').textContent='MIC: DESKTOP ONLY'; }catch(e){}
   try{ sample = await claude.use('sample'); }catch(e){}
 })();
+function orb2d(){
 (function(){
 const cv=document.getElementById('fx'),ctx=cv.getContext('2d');
 const S=420,dpr=Math.min(window.devicePixelRatio||1,3);cv.width=cv.height=S*dpr;ctx.scale(dpr,dpr);
@@ -576,6 +577,151 @@ function frame(){
  if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)requestAnimationFrame(frame);
 }
 frame();
+})();
+}
+(function(){
+const cv=document.getElementById('fx');
+let fallback=false;
+const S=420;
+let THREE,EffectComposer,RenderPass,UnrealBloomPass,OutputPass;
+const U={t:0,spd:1,en:0,listen:0,think:0,spk:0,voice:0};
+window.__voice=()=>{U.voice=1;};
+const hex=h=>{h=(h||'').trim().replace('#','');return h.length===6?[0,2,4].map(i=>parseInt(h.substr(i,2),16)/255):[1,.6,.12]};
+async function boot(){
+  try{
+    THREE=await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js');
+    ({EffectComposer}=await import('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/EffectComposer.js'));
+    ({RenderPass}=await import('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/RenderPass.js'));
+    ({UnrealBloomPass}=await import('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/UnrealBloomPass.js'));
+    ({OutputPass}=await import('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/postprocessing/OutputPass.js'));
+    run();
+  }catch(err){
+    console.warn('3D orb unavailable',err);
+    orb2d();
+  }
+}
+function run(){
+  const dpr=Math.min(window.devicePixelRatio||1,2);
+  if(!cv.getContext('webgl2')&&!cv.getContext('webgl'))throw new Error('no webgl');
+  const renderer=new THREE.WebGLRenderer({canvas:cv,alpha:true,antialias:true});
+  renderer.setPixelRatio(dpr);renderer.setSize(S,S,false);renderer.setClearColor(0x000000,0);
+  const scene=new THREE.Scene();
+  const cam=new THREE.PerspectiveCamera(40,1,.1,50);cam.position.set(0,0,6.2);
+  const root=new THREE.Group();scene.add(root);
+  const col=new THREE.Color(1,.6,.12),white=new THREE.Color(1,.95,.82);
+  const add=THREE.AdditiveBlending;
+
+  // particle sphere (shader points, twinkle + depth fade)
+  const N=5200,pos=new Float32Array(N*3),rnd=new Float32Array(N),sz=new Float32Array(N);
+  for(let i=0;i<N;i++){const y=1-2*(i+.5)/N,r=Math.sqrt(1-y*y),a=i*2.39996,k=.9+Math.random()*.14;
+    pos[i*3]=Math.cos(a)*r*k;pos[i*3+1]=y*k;pos[i*3+2]=Math.sin(a)*r*k;rnd[i]=Math.random();sz[i]=Math.random()<.04?2.4:1;}
+  const pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  pg.setAttribute('aR',new THREE.BufferAttribute(rnd,1));pg.setAttribute('aS',new THREE.BufferAttribute(sz,1));
+  const pm=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:add,
+    uniforms:{uT:{value:0},uC:{value:col},uE:{value:0},uPx:{value:dpr},uPulse:{value:0}},
+    vertexShader:`attribute float aR;attribute float aS;uniform float uT;uniform float uE;uniform float uPx;uniform float uPulse;varying float vA;
+    void main(){vec3 p=position;float w=sin(p.y*6.0+uT*2.0+aR*6.0)*0.012*(1.0+uE*2.5);p*=1.0+w+uPulse*0.05*sin(p.y*9.0-uT*7.0);
+    vec4 mv=modelViewMatrix*vec4(p,1.0);float d=clamp((p.z*0.5+0.5),0.0,1.0);
+    vA=(0.12+0.88*d)*(0.45+0.55*abs(sin(uT*2.4+aR*40.0)))*(aS>1.5?1.8:1.0);
+    gl_PointSize=aS*uPx*(2.0+d*2.2)*(6.2/-mv.z)*0.62;gl_Position=projectionMatrix*mv;}`,
+    fragmentShader:`uniform vec3 uC;varying float vA;void main(){float d=length(gl_PointCoord-0.5)*2.0;float a=smoothstep(1.0,0.0,d);gl_FragColor=vec4(uC*1.35,a*a*vA);}`});
+  const sphere=new THREE.Points(pg,pm);root.add(sphere);
+
+  // fine wireframe globe
+  const wire=new THREE.LineSegments(new THREE.WireframeGeometry(new THREE.IcosahedronGeometry(.93,3)),
+    new THREE.LineBasicMaterial({color:col,transparent:true,opacity:.07,blending:add,depthWrite:false}));
+  root.add(wire);
+
+  // latitude / longitude rings
+  const lines=[];
+  function ringMesh(rad,seg,op,dash){
+    const pts=[];for(let i=0;i<=seg;i++){const a=i/seg*Math.PI*2;pts.push(new THREE.Vector3(Math.cos(a)*rad,Math.sin(a)*rad,0));}
+    const g=new THREE.BufferGeometry().setFromPoints(pts);
+    const m=dash?new THREE.LineDashedMaterial({color:col,transparent:true,opacity:op,blending:add,dashSize:dash[0],gapSize:dash[1],depthWrite:false}):new THREE.LineBasicMaterial({color:col,transparent:true,opacity:op,blending:add,depthWrite:false});
+    const l=new THREE.Line(g,m);if(dash)l.computeLineDistances();lines.push(l);return l;}
+  const orbit=[];
+  [[1.28,.75,[.22,.1],.5,.9,0],[1.46,.5,null,-.35,-.4,1.1],[1.62,.35,[.5,.12],.25,1.7,.4],[1.12,.9,null,-.6,.5,-.9],[1.78,.28,[.04,.1],.15,-1.2,.2]].forEach(o=>{
+    const g=new THREE.Group(),r=ringMesh(o[0],220,o[1],o[2]);g.add(r);g.rotation.x=o[4];g.rotation.y=o[5];root.add(g);orbit.push({g,s:o[3],r});
+    // comet head on each ring
+    const h=new THREE.Mesh(new THREE.SphereGeometry(.028,10,10),new THREE.MeshBasicMaterial({color:white,blending:add,transparent:true}));
+    g.add(h);orbit[orbit.length-1].h=h;orbit[orbit.length-1].rad=o[0];orbit[orbit.length-1].ph=Math.random()*6;});
+
+  // tick ring (flat, facing viewer)
+  const tg=[];for(let i=0;i<180;i++){const a=i/180*Math.PI*2,l=i%5?.04:.1,r=1.95;tg.push(new THREE.Vector3(Math.cos(a)*r,Math.sin(a)*r,0),new THREE.Vector3(Math.cos(a)*(r-l),Math.sin(a)*(r-l),0));}
+  const ticks=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(tg),new THREE.LineBasicMaterial({color:col,transparent:true,opacity:.5,blending:add,depthWrite:false}));
+  scene.add(ticks);
+  const arcs=[];
+  [[2.06,.55,[.9,.25,.18,.25]],[2.14,.3,[.03,.07]]].forEach((o,i)=>{const l=ringMesh(o[0],360,o[1],i?[.03,.07]:[.9,.3]);scene.add(l);arcs.push(l);});
+
+  // spikes (radial energy lines, react to voice)
+  const SP=120,sPos=new Float32Array(SP*6);const sg=new THREE.BufferGeometry();sg.setAttribute('position',new THREE.BufferAttribute(sPos,3));
+  const spikes=new THREE.LineSegments(sg,new THREE.LineBasicMaterial({color:col,transparent:true,opacity:.0,blending:add,depthWrite:false}));scene.add(spikes);
+
+  // listening / speaking ripples (flat rings)
+  const rip=[];
+  function addRip(a){const m=new THREE.Mesh(new THREE.RingGeometry(.995,1,128),new THREE.MeshBasicMaterial({color:col,transparent:true,opacity:a,blending:add,side:THREE.DoubleSide,depthWrite:false}));m.scale.setScalar(.6);scene.add(m);rip.push({m,a});}
+
+  // glowing core
+  const core=new THREE.Mesh(new THREE.SphereGeometry(.2,32,32),new THREE.MeshBasicMaterial({color:white,transparent:true,opacity:.95,blending:add}));root.add(core);
+  const halo=new THREE.Mesh(new THREE.SphereGeometry(.42,32,32),new THREE.ShaderMaterial({transparent:true,blending:add,depthWrite:false,
+    uniforms:{uC:{value:col}},vertexShader:`varying vec3 n;void main(){n=normalize(normalMatrix*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+    fragmentShader:`uniform vec3 uC;varying vec3 n;void main(){float f=pow(max(n.z,0.0),1.6);gl_FragColor=vec4(uC*1.6,f*0.55);}`}));root.add(halo);
+  const filament=[];for(let f=0;f<3;f++){const pts=[];for(let i=0;i<=120;i++)pts.push(new THREE.Vector3());const g=new THREE.BufferGeometry().setFromPoints(pts);
+    const l=new THREE.Line(g,new THREE.LineBasicMaterial({color:col,transparent:true,opacity:.85,blending:add}));root.add(l);filament.push(l);}
+
+  // thinking scanner (rotating bright arc across the sphere)
+  const scan=new THREE.Mesh(new THREE.TorusGeometry(1.02,.008,8,200,Math.PI*.7),new THREE.MeshBasicMaterial({color:white,transparent:true,opacity:0,blending:add,depthWrite:false}));root.add(scan);
+
+  // post: bloom
+  const comp=new EffectComposer(renderer);comp.setPixelRatio(dpr);comp.setSize(S,S);
+  comp.addPass(new RenderPass(scene,cam));
+  const bloom=new UnrealBloomPass(new THREE.Vector2(S,S),1.05,.65,.05);comp.addPass(bloom);comp.addPass(new OutputPass());
+
+  const reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let lastRip=0,tilt=new THREE.Vector2();
+  addEventListener('pointermove',e=>{tilt.set((e.clientX/innerWidth-.5)*.5,(e.clientY/innerHeight-.5)*.4);},{passive:true});
+  const ease=(a,b,k)=>a+(b-a)*k;
+  function frame(){
+    const st=document.body.dataset.state,tgc=hex(getComputedStyle(document.documentElement).getPropertyValue('--core'));
+    col.r=ease(col.r,tgc[0],.06);col.g=ease(col.g,tgc[1],.06);col.b=ease(col.b,tgc[2],.06);
+    U.spd=ease(U.spd,({idle:1,listening:1.5,thinking:3,speaking:1.7}[st]||1),.04);
+    U.en=ease(U.en,({idle:0,listening:.35,thinking:.6,speaking:1}[st]||0),.05);
+    U.listen=ease(U.listen,st==='listening'?1:0,.06);U.think=ease(U.think,st==='thinking'?1:0,.06);U.spk=ease(U.spk,st==='speaking'?1:0,.06);
+    U.voice*=.93;U.t+=.007*U.spd;const t=U.t;
+    const sp=st==='speaking'?Math.sin(t*16)*.5+.5:0;
+    // sphere
+    sphere.rotation.y=t*.9;sphere.rotation.x=.35;wire.rotation.y=-t*.5;wire.rotation.x=.35;
+    pm.uniforms.uT.value=t;pm.uniforms.uE.value=U.en;pm.uniforms.uPulse.value=U.spk*(.4+.6*sp);
+    root.rotation.x=ease(root.rotation.x,tilt.y,.04);root.rotation.z=ease(root.rotation.z,-tilt.x*.3,.04);
+    const scl=1+U.en*.05*sp+U.listen*.03*U.voice;root.scale.setScalar(scl);
+    // orbit rings + comets
+    orbit.forEach((o,i)=>{o.g.rotation.z+=.004*o.s*U.spd*2;o.r.material.opacity=Math.max(.15,o.r.material.opacity);
+      const a=o.ph+t*o.s*3.2;o.h.position.set(Math.cos(a)*o.rad,Math.sin(a)*o.rad,0);o.h.scale.setScalar(1+U.think*1.6+U.spk*.6*sp);});
+    ticks.rotation.z=t*.25;arcs[0].rotation.z=t*1.0;arcs[1].rotation.z=-t*.7;
+    // spikes
+    const sa=spikes.geometry.attributes.position.array,vv=Math.min(1,U.voice+.3+.2*Math.sin(t*9)*Math.sin(t*5.3));
+    for(let i=0;i<SP;i++){const a=i/SP*Math.PI*2,w=.5+.5*Math.sin(a*7+t*10+Math.sin(i*1.9)*3),l=(.03+w*.5*vv)*U.listen+U.spk*sp*.12*w;
+      const r0=1.22;sa[i*6]=Math.cos(a)*r0;sa[i*6+1]=Math.sin(a)*r0;sa[i*6+2]=0;sa[i*6+3]=Math.cos(a)*(r0+l);sa[i*6+4]=Math.sin(a)*(r0+l);sa[i*6+5]=0;}
+    spikes.geometry.attributes.position.needsUpdate=true;spikes.material.opacity=Math.min(.9,U.listen*.85+U.spk*.35);
+    // ripples
+    if(U.listen>.05&&t-lastRip>.16-(.07*U.voice)){addRip(.5+.3*U.voice);lastRip=t;}
+    if(U.spk>.05&&t-lastRip>.38){addRip(.45);lastRip=t;}
+    for(let i=rip.length-1;i>=0;i--){const q=rip[i];q.m.scale.multiplyScalar(1.012+U.voice*.006);q.a*=.972;q.m.material.opacity=q.a;
+      if(q.a<.02||q.m.scale.x>2.6){scene.remove(q.m);q.m.geometry.dispose();q.m.material.dispose();rip.splice(i,1);}}
+    // core + filaments
+    const cp=1+.12*Math.sin(t*3)+U.en*.25*sp+U.voice*U.listen*.3;core.scale.setScalar(cp);halo.scale.setScalar(1+.1*Math.sin(t*2.2)+U.en*.3+U.think*.2);
+    filament.forEach((l,f)=>{const a=l.geometry.attributes.position.array;for(let i=0;i<=120;i++){const u=i/120*Math.PI*2,r=.3+.09*Math.sin(u*3+t*4+f);
+      a[i*3]=Math.cos(u+t*(f+1))*r*(1+.25*Math.sin(u*2+f));a[i*3+1]=Math.sin(u*(1+f*.25)+t)*r;a[i*3+2]=Math.sin(u*2+t*2+f*2)*r*.8;}l.geometry.attributes.position.needsUpdate=true;});
+    // scanner
+    scan.material.opacity=U.think*.9;scan.rotation.z=t*4;scan.rotation.y=Math.PI/2*Math.sin(t*1.1);scan.rotation.x=t*1.3;
+    bloom.strength=1.0+U.en*.45+U.listen*.25+U.voice*.35;
+    cam.position.z=6.2-U.listen*.15;
+    comp.render();
+    if(!reduce)requestAnimationFrame(frame);
+  }
+  frame();
+}
+boot();
 })();
 const setp=document.getElementById('settings'),setb=document.getElementById('setbtn'),pco=document.getElementById('pcopt');
 try{const v=localStorage.getItem('jarvis-pc'); if(v!==null) pco.checked=(v==='1');}catch(e){}
